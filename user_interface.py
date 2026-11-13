@@ -24,11 +24,7 @@ except Exception:  # tzdata missing (some Windows installs)
 BASE_DIR = Path(__file__).parent
 
 # AI symptom extraction (needs llm_extraction.py, system_prompt.py, triage_rules.py, openai, OPENAI_API_KEY)
-try:
-    from llm_extraction import classify as ai_classify
-    AI_READY = True
-except Exception:
-    AI_READY = False
+from llm_extraction import classify as ai_classify
 
 
 def now_my() -> datetime.datetime:
@@ -67,11 +63,7 @@ def file_to_data_uri(path: Path, mime: str) -> str:
 
 
 def embed_html(code: str, height: int):
-    """Render a small HTML snippet. Uses st.iframe on new Streamlit, components.html on older ones."""
-    if hasattr(st, "iframe"):
-        st.iframe(code.strip(), height=height)
-    else:
-        components.html(code, height=height)
+    components.html(code, height=height)
 
 
 st.set_page_config(page_title="PPUM Smart Triage Kiosk", page_icon="🏥", layout="centered")
@@ -116,6 +108,10 @@ T = {
         "green": {"zone": "GREEN ZONE", "level": "Non-critical / Outpatient",
                   "status": "Stable, able to walk", "wait": "60 – 120 minutes",
                   "action": "Go to the Standard Outpatient Clinic waiting area."},
+        "preg": "Pregnant or possibly pregnant?",
+        "out_of_scope": "Outside prototype scope. Please see clinical staff.",
+        "manual_review": "Unable to classify reliably. Please see clinical staff.",
+        "urgent_review": "Immediate clinical staff assistance required.",
     },
     "ms": {
         "org": "Jabatan Perubatan Kecemasan",
@@ -154,15 +150,17 @@ T = {
         "green": {"zone": "ZON HIJAU", "level": "Tidak kritikal / Pesakit luar",
                   "status": "Stabil, boleh berjalan", "wait": "60 – 120 minit",
                   "action": "Pergi ke ruang menunggu Klinik Pesakit Luar."},
+        "preg": "Hamil atau mungkin hamil?",
+        "out_of_scope": "Di luar skop prototaip. Sila rujuk kakitangan klinikal.",
+        "manual_review": "Tidak dapat mengelaskan dengan pasti. Sila rujuk kakitangan klinikal.",
+        "urgent_review": "Bantuan kakitangan klinikal diperlukan dengan segera.",
     },
 }
 
 ZONE_COLOR = {"red": "#C62828", "amber": "#E08A00", "green": "#2E7D32"}
 ZONE_PREFIX = {"red": "R", "amber": "Y", "green": "G"}
 
-# Keywords that decide the zone (English + Malay)
-RED_WORDS = ["chest pain", "sweating", "sakit dada", "berpeluh"]
-GREEN_WORDS = ["sore throat", "runny nose", "sakit tekak", "hidung berair"]
+
 
 # ------------------------------------------------------------------
 # STATE
@@ -174,9 +172,30 @@ if "counters" not in st.session_state:
 
 
 def new_patient():
-    st.session_state.result = None
-    for key in ("name", "symptoms", "history", "referral_source"):
-        st.session_state[key] = ""
+    keys_to_clear = [
+        "result",
+        "name",
+        "age",
+        "gender",
+        "date_visit",
+        "pregnancy",
+        "is_referred",
+        "referral_source",
+        "symptoms",
+        "history",
+        "conscious",
+        "gcs",
+        "pulse",
+        "resp_rate",
+        "bp",
+        "spo2",
+        "temp",
+        "pain",
+        "exam"
+    ]
+
+    for key in keys_to_clear:
+        st.session_state.pop(key, None)
 
 
 # ------------------------------------------------------------------
@@ -457,6 +476,8 @@ with panel("details"):
         gender = st.selectbox(t["gender"], ["m", "f", "o"], format_func=lambda k: t[k], key="gender")
         date_visit = st.date_input(t["date"], now_my().date(), key="date_visit")
 
+    pregnancy = st.checkbox(t["preg"], key="pregnancy")
+
 # ------------------------------------------------------------------
 # SECTION 2: REFERRAL
 # ------------------------------------------------------------------
@@ -505,47 +526,65 @@ with st.expander(t["staff"]):
     exam_findings = st.text_area(t["exam"], key="exam")
 
 # ------------------------------------------------------------------
-# SUBMIT + TRIAGE LOGIC (same rules as before, now also reads Malay)
-# ------------------------------------------------------------------
+# SUBMIT + TRIAGE LOGIC
 st.write("")
+
 if st.button(t["submit"], type="primary", use_container_width=True):
+
+    # Clear previous result
+    st.session_state.result = None
+
     raw_text = symptoms.strip()
-    user_input = raw_text.lower()
 
-    if not raw_text:
-        st.session_state.result = None
+    # 1. Require staff attention if marked unconscious
+    if conscious == "no":
+        st.error(t["urgent_review"])
+
+    # 2. Check research eligibility
+    elif not (18 <= age <= 60) or pregnancy:
+        st.warning(t["out_of_scope"])
+
+    # 3. Check symptom input
+    elif not raw_text:
         st.warning(t["warn"])
+
     else:
-        # Safety-net keyword rules (also the fallback when the AI step is unavailable or fails)
-        if any(w in user_input for w in RED_WORDS):
-            keyword_zone = "red"
-        elif any(w in user_input for w in GREEN_WORDS):
-            keyword_zone = "green"
-        else:
-            keyword_zone = "amber"
+        # 4. Prepare LLM input
+        combined_patient_data = build_patient_payload(
+            age,
+            gender,
+            history,
+            raw_text
+        )
 
-        zone, extracted = None, []
-        if AI_READY:
-            # Combine the separate form fields into one structured string for the LLM
-            combined_patient_data = build_patient_payload(age, gender, history, user_input)
-            with st.spinner(t["analysing"]):
-                # Step 1: LLM extracts symptoms. Step 2: rule-based engine (evaluate_triage_level) routes the zone.
-                zone, extracted = ai_classify(combined_patient_data)   # the patient's name is never sent
+        # 5. Call the AI extraction + rule engine
+        with st.spinner(t["analysing"]):
+            zone, extracted = ai_classify(
+                combined_patient_data
+            )
+
+        # 6. Handle unclassified or failed cases
         if zone is None:
-            zone = keyword_zone
-        if keyword_zone == "red" or conscious == "no":
-            zone = "red"          # never let the AI step downgrade an obvious emergency
+            st.warning(t["manual_review"])
 
-        st.session_state.counters[zone] += 1
-        st.session_state.result = {
-            "zone": zone,
-            "ticket": f"{ZONE_PREFIX[zone]}-{st.session_state.counters[zone]:03d}",
-            "name": patient_name.strip(),
-            "age": age,
-            "gender": gender,
-            "symptoms": extracted,
-            "stamp": now_my().strftime("%d/%m/%Y  %I:%M %p"),
-        }
+        else:
+            # 7. Create prototype queue ticket
+            st.session_state.counters[zone] += 1
+
+            st.session_state.result = {
+                "zone": zone,
+                "ticket": (
+                    f"{ZONE_PREFIX[zone]}-"
+                    f"{st.session_state.counters[zone]:03d}"
+                ),
+                "name": patient_name.strip(),
+                "age": age,
+                "gender": gender,
+                "symptoms": extracted,
+                "stamp": now_my().strftime(
+                    "%d/%m/%Y %I:%M %p"
+                ),
+            }
 
 # ------------------------------------------------------------------
 # RESULT (kept in session so language / text size can change afterwards)

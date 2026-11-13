@@ -13,16 +13,29 @@ import streamlit as st
 from openai import OpenAI
 
 from system_prompt import FINAL_PROMPT
-from triage_rules import evaluate_triage_level
+from triage_rules import (
+    PRIMARY_TRIAGE_RULES,
+    evaluate_triage_level
+)
 
 _client = None
 
 
 def _get_client() -> OpenAI:
-    """Create the API client on first use, so the app still opens if the key is missing."""
     global _client
+
     if _client is None:
-        _client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+        api_key = os.getenv("OPENAI_API_KEY")
+
+        if not api_key:
+            raise RuntimeError("OPENAI_API_KEY is missing")
+
+        _client = OpenAI(
+            api_key=api_key,
+            timeout=20.0,
+            max_retries=1
+        )
+
     return _client
 
 
@@ -41,58 +54,58 @@ def get_llm_extraction(patient_text: str) -> list:
             ],
             temperature=0.0,  # Deterministic extraction
         )
-        result = json.loads(response.choices[0].message.content)
-        return result.get("extracted_symptoms", [])
 
-    except Exception as e:
-        st.error(f"API Connection Error: {e}")
+        result = json.loads(response.choices[0].message.content)
+
+        symptoms = result.get("extracted_symptoms")
+
+        # Build the set of labels defined in the triage rules
+        allowed_labels = {
+            criterion
+            for category in PRIMARY_TRIAGE_RULES.values()
+            for criterion in category["clinical_criteria"]
+        }
+
+        # Check that the output is a list
+        if not isinstance(symptoms, list):
+            raise ValueError("Invalid symptom list")
+
+        # Reject any label outside the predefined criteria
+        if any(
+            not isinstance(s, str) or s not in allowed_labels
+            for s in symptoms
+        ):
+            raise ValueError("Unrecognized symptom label")
+
+        # Remove duplicate labels
+        return list(dict.fromkeys(symptoms))
+    
+    except Exception:
+        st.error(
+            "Symptom extraction is unavailable or produced "
+            "an invalid response. Clinical staff review is required."
+        )
         return []
 
 
-# ------------------------------------------------------------------
-# Turn whatever evaluate_triage_level() returns into "red" / "amber" / "green"
-# ------------------------------------------------------------------
-_ZONE_KEYS = ("zone", "triage_zone", "level", "triage_level", "category", "colour", "color", "result")
-
-
-def _zone_from_text(text: str):
-    text = text.lower()
-    if re.search(r"\b(red|merah|resus\w*|critical)\b", text) and "semi" not in text:
-        return "red"
-    if re.search(r"\b(yellow|amber|kuning|urgent|semi\W?critical)\b", text):
-        return "amber"
-    if re.search(r"\b(green|hijau|non\W?critical|outpatient)\b", text):
-        return "green"
-    return None
-
-
-def _normalise_zone(result):
-    if isinstance(result, str):
-        return _zone_from_text(result)
-    if isinstance(result, dict):
-        for key in _ZONE_KEYS:
-            if key in result and isinstance(result[key], str):
-                zone = _zone_from_text(result[key])
-                if zone:
-                    return zone
-        return None
-    if isinstance(result, (list, tuple)) and result:
-        return _normalise_zone(result[0])
-    return None
-
-
 def classify(patient_text: str):
-    """
-    patient_text is the structured string built by the UI (Age / Gender / History / Symptoms).
-    Returns (zone, symptoms) where zone is "red", "amber", "green" or None
-    (None means the AI step could not decide, so the caller should fall back).
-    """
+    # Step 1: Extract symptoms using the LLM
     symptoms = get_llm_extraction(patient_text)
+
+    # Step 2: Stop if nothing valid was extracted
     if not symptoms:
         return None, []
-    try:
-        zone = _normalise_zone(evaluate_triage_level(symptoms))
-    except Exception as e:
-        st.error(f"Triage rules error: {e}")
-        zone = None
+
+    # Step 3: Evaluate symptoms using Python rules
+    triage_result = evaluate_triage_level(symptoms)
+
+    # Step 4: Convert result to UI zone naming
+    zone_mapping = {
+        "RED": "red",
+        "YELLOW": "amber",
+        "GREEN": "green"
+    }
+
+    zone = zone_mapping.get(triage_result)
+
     return zone, symptoms

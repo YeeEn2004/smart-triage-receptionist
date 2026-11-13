@@ -51,20 +51,31 @@ PRIMARY_TRIAGE_RULES = {
     }
 }
 
+# PRIMARY_TRIAGE_RULES dictionary remains the same...
+
 def evaluate_triage_level(extracted_symptoms: list) -> str:
     """
     Deterministic rule engine that overrides AI guessing.
     Matches LLM-extracted symptoms against the hardcoded MTS guidelines.
     """
+    # Normalize to lowercase so exact string matching doesn't fail on "Walking" vs "walking"
+    normalized_symptoms = [s.lower() for s in extracted_symptoms]
+
     # 1. Check for any Red Zone (Level 1) triggers
-    for symptom in extracted_symptoms:
+    for symptom in normalized_symptoms:
         if symptom in PRIMARY_TRIAGE_RULES["RED"]["clinical_criteria"]:
             return "RED"
             
-    # 2. Check for any Yellow Zone (Level 2) triggers
-    for symptom in extracted_symptoms:
-        if symptom in PRIMARY_TRIAGE_RULES["YELLOW"]["clinical_criteria"]:
+    # 2. Check for any Yellow Zone (Level 2) triggers  
+    for symptom in normalized_symptoms:  
+        if symptom in PRIMARY_TRIAGE_RULES["YELLOW"]["clinical_criteria"]:  
             return "YELLOW"
             
-    # 3. Default to Green Zone if no critical triggers are found
-    return "GREEN"
+    # 3. Check for an explicitly identified Green criterion
+    for symptom in normalized_symptoms:  
+        if symptom in PRIMARY_TRIAGE_RULES["GREEN"]["clinical_criteria"]:  
+            return "GREEN"
+
+    # 4. No recognized criteria: require manual review  
+    # (If an empty list with no symptoms should default to non-urgent, change "None" to "GREEN")
+    return "None"
