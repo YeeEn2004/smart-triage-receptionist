@@ -1,149 +1,102 @@
-# Smart Virtual Hospital Receptionist
-### An AI-Assisted Triage Kiosk Using LLMs and Rule-Based Decision Making
+# Smart Virtual Hospital Receptionist (Triage Kiosk)
 
-## Overview
+A **hybrid rule-based + LLM emergency department triage kiosk** designed around the **PPUM (Pusat Perubatan Universiti Malaya) triage guideline**. Built as a Final Year Project (FYP) in Computer Science (Artificial Intelligence) at Universiti Malaya, the system assigns primary triage urgency colours for adults (ages 18–64, non-pregnant) to support fast check-in—with a nurse confirming every result.
 
-The **Smart Virtual Hospital Receptionist** is an AI-assisted hospital check-in kiosk designed to support the initial triage process in emergency departments.
+| Colour | PPUM Level | Meaning |
+| :--- | :--- | :--- |
+| 🔴 **Red** | T1 | Immediate |
+| 🟡 **Yellow** | T2 | Within 30 min |
+| 🟢 **Green** | T3 | Within 90 min |
+| 🔵 **Blue** | T4 | Within 180 min (may be advised outpatient clinic/GP) |
+| ⚪ **Triage Counter** | — | Kiosk cannot decide; escalated for nurse assessment |
 
-The system combines a structured rule-based decision engine with a Large Language Model (LLM) to assess patient-reported symptoms and assign a preliminary triage category based on PPUM (University Malaya Medical Centre) triage guidelines.
+> **Status:** `v1` Frozen & Evaluated (`git tag v-final-eval`). *Research prototype using fictional and published cases only.*
 
-It uses a hybrid approach: rule-based logic handles structured symptom assessment and safety checks, while the LLM helps interpret additional patient information and identify potentially overlooked warning signs.
+---
 
-The system is designed as a research prototype, with all triage results requiring confirmation by a healthcare professional.
+## ⚙️ Architecture: Rules First, LLM Second
 
-## Key Features
+Instead of letting an LLM make unguarded clinical decisions, the kiosk uses a **deterministic decision tree** backed by an **LLM safety net that can only raise urgency, never lower it**:
 
-- **Interactive Symptom Assessment:** Guides patients through a structured, tap-based questionnaire.
-- **Rule-Based Triage Engine:** Applies predefined triage rules to classify patient urgency.
-- **LLM Integration:** Uses an LLM to interpret additional symptom descriptions and provide a second opinion.
-- **Dynamic Clarification:** Generates simpler follow-up questions when patients are unsure about their answers.
-- **Safety-Oriented Decision Making:** The LLM can increase urgency but cannot downgrade the rule-based triage result.
-- **Automated Output Validation:** Validates LLM responses to ensure they follow the expected format and constraints.
-- **Staff Summary Generation:** Produces a short summary of patient responses for healthcare staff.
+1. **Start Screen (Danger Signs + Age/Pregnancy Check):** Immediate danger signs → 🔴 **Red** at once.
+2. **Fixed Tap-Only Question Tree (≤5 questions, 244 full paths):**
+   - 1st "Not sure" (non-danger) → LLM writes 1 simpler Yes/No question.
+   - 2nd "Not sure" or "Other" → ⚪ **Triage Counter**.
+3. **Optional Free-Text Line (English or Malay):** Shown for Yellow / Green / Blue only.
+4. **LLM Second Opinion (Groq `openai/gpt-oss-120b`, strict JSON schema):** Final Colour = **more urgent** of (Rules, LLM) — *raise only*.
+5. **Output Validator (up to 3 attempts):** Blocks diagnosis, advice, or reassurance; fallback on failure → ⚪ **Triage Counter**.
+6. **Result Slip + Staff Summary:** LLM writes a short note for the nurse.
 
-## System Architecture
+### Example: LLM Safety Net in Action
+* **Case (Semigran S01):** Taps indicate mild stomach pain with no danger signs → **Rules: Green**.
+* **Patient typed:** *"I have been confused and drowsy for several hours."*
+* **LLM Second Opinion:** Flags confusion as a danger sign → **LLM: Red**.
+* **Final Result:** **Red** (correctly escalated).
 
-The system follows a hybrid AI architecture that combines deterministic rule-based logic with LLM-based language understanding.
+---
 
-1. **Initial Safety Screening:** Checks for critical danger signs. Patients with emergency symptoms are immediately assigned Red triage.
-2. **Structured Symptom Assessment:** Uses a predefined decision tree to collect symptom information through interactive questions.
-3. **LLM-Based Clarification:** Generates a simpler Yes/No question when a patient is unsure about a non-danger question.
-4. **Rule-Based Classification:** Determines the initial triage category based on the patient's responses.
-5. **LLM Second Opinion:** Analyses the collected answers and optional additional symptom descriptions to identify potential warning signs.
-6. **Final Decision:** Selects the more urgent result between the rule-based engine and the LLM.
-7. **Output Validation:** Checks LLM responses for valid categories, concise explanations and compliance with output constraints.
-8. **Result Generation:** Displays the preliminary triage result and generates a summary for healthcare staff.
+## 📊 Evaluation & Results (Ablation Study)
 
-### Triage Categories
+The frozen system (`v-final-eval`) was evaluated across **69 final test cases × 2 versions (`Rules only` vs. `Rules + LLM`) × 3 runs = 414 records**, using an independent LLM (`openai/gpt-oss-20b`) as a simulated patient:
 
-| Category | PPUM Level | Target Response Time |
-|---|---|---|
-| Red | T1 | Immediate |
-| Yellow | T2 | Within 30 minutes |
-| Green | T3 | Within 90 minutes |
-| Blue | T4 | Within 180 minutes |
-| Triage Counter | — | Requires nurse assessment |
+| Test Set | Cases | Under-triage (Rules / +LLM) | Any Step Down (Rules / +LLM) | Over-triage (Rules / +LLM) | Accuracy (Rules / +LLM) | Macro-F1 (Rules / +LLM) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Internal (PPUM Holdout)** | 30 | **0% / 0%** | 2.4% / **0%** | 10.6% / 14.1% | 82.2% / 81.1% | 0.80 / 0.79 |
+| **Independent (Post-Freeze)** | 15 | **0% / 0%** | 7.7% / **2.6%** | 17.9% / 25.6% | 64.4% / 62.2% | 0.67 / 0.65 |
+| **External (Semigran et al.)** | 24 | 19.0% / **14.3%** | 8.1% / **6.5%** | 37.1% / 40.3% | 47.2% / 45.8% | 0.49 / 0.46 |
 
-## Technologies Used
+### Key Takeaways
+* **Zero under-triage** on all urgent internal and independent test cases; no urgent case in any set was assigned Blue.
+* **Safety net verified:** The LLM second opinion reduced step-down errors on every test set (cutting Internal to 0%), with **0 LLM failures** and **0 unsafe replies** passing the output validator.
+* **Tree integrity verified:** An automated script walked all **244 paths** (`Red: 81, Yellow: 105, Green: 40, Blue: 5, Counter: 13`) confirming 0 dead ends, 0 loops, ≤5 questions per path, and danger signs always routed to Red.
 
-| Technology | Purpose |
-|---|---|
-| Python | Core application logic and triage decision engine |
-| Streamlit | Interactive kiosk interface |
-| Groq API | LLM API integration |
-| OpenAI GPT-OSS-120B | Symptom interpretation and second opinion |
-| JSON Schema | Structured LLM output validation |
-| Pytest | Automated testing |
+---
 
-## Evaluation
+## 🛠️ Tech Stack
+* **Language:** Python
+* **UI:** Streamlit
+* **LLM & Inference:** Groq API (`openai/gpt-oss-120b` for kiosk, `openai/gpt-oss-20b` for simulated patient) with strict JSON-schema output
+* **Testing:** `pytest` (119 automated tests)
 
-An ablation study was conducted to compare two system configurations:
+---
 
-- **Rules Only:** Uses the rule-based decision engine without LLM integration.
-- **Rules + LLM:** Combines rule-based classification with LLM-based clarification and a second opinion.
+## 📂 Project Structure
 
-The evaluation used 69 test cases from three datasets:
+```text
+smart-triage-receptionist/
+├── app.py                              # Streamlit kiosk UI
+├── engine/
+│   ├── tree_data.py                    # Question tree & path-end categories
+│   ├── question_tree.py                # Tree logic & automated 244-path validator
+│   └── start_check.py                  # Start-screen danger signs check
+├── llm/
+│   ├── prompts.py                      # Second opinion, clarifying & summary prompts
+│   └── validator.py                    # Output safety & schema validator
+└── evaluation/
+    ├── cases/                          # Test sets (ppum_cases, unseen_cases, semigran_adult)
+    ├── figures/evaluation_flow.png     # Evaluation flow diagram
+    ├── results/final/summary.md        # Full metrics & confusion matrices
+    ├── METHOD.md                       # Evaluation methodology
+    └── TUNING_LOG.md                   # Tuning rounds & before/after scores
 
-- Internal Test Set: 30 PPUM-derived cases.
-- Independent Test Set: 15 unseen cases.
-- External Test Set: 24 published Semigran symptom-checker vignettes.
+## How to run
 
-Each configuration was evaluated across three runs, resulting in **414 evaluation records**.
+# Run the kiosk (Rules + LLM)
+.venv/bin/python -m streamlit run app.py
 
-### Evaluation Results
+# Run baseline mode (Rules only)
+USE_LLM=0 .venv/bin/python -m streamlit run app.py
 
-| Dataset | Configuration | Accuracy | Macro-F1 | Under-Triage |
-|---|---|---:|---:|---:|
-| Internal | Rules Only | 82.2% | 0.80 | 0% |
-| Internal | Rules + LLM | 81.1% | 0.79 | 0% |
-| Independent | Rules Only | 64.4% | 0.67 | 0% |
-| Independent | Rules + LLM | 62.2% | 0.65 | 0% |
-| External | Rules Only | 47.2% | 0.49 | 19.0% |
-| External | Rules + LLM | 45.8% | 0.46 | 14.3% |
+# Run the automated test suite (119 tests)
+.venv/bin/python -m pytest
 
-### Key Findings
 
-- The LLM reduced step-down classification errors across all three datasets.
-- The LLM improved the handling of urgent symptoms by raising triage urgency when additional warning signs were identified.
-- No urgent internal or independent test case was classified as Green or Blue.
-- The LLM introduced some additional over-triage, while overall accuracy did not improve.
-- The external dataset highlighted challenges in generalising across different triage guidelines.
+##⚠️ Limitations & Next Steps
+Limitations: Tested on simulated patients and AI-drafted labels from an OCR copy of the PPUM guideline; small sample sizes mean results demonstrate feasibility rather than clinical certification.
+Upcoming: Clinician review with PPUM staff, plus a potential post-freeze v2 adding medical-history tick boxes (travel, surgery, comorbidities), duration questions for moderate pain, and temperature=0 tuning.
 
-## Testing and Validation
 
-The structured question tree contains **244 possible paths**.
-
-An automated validation script was developed to check:
-
-- No dead ends or broken question links.
-- No infinite loops.
-- Maximum of five questions per assessment path.
-- Critical danger responses always lead to Red triage.
-- Normal classification paths include a pain or severity assessment.
-
-The automated path validation identified zero structural issues.
-
-The project also includes 119 automated tests using Pytest.
-
-## Limitations
-
-- The system is a research prototype and is not intended for independent clinical use.
-- Evaluation was conducted using fictional and published cases rather than real patient interactions.
-- PPUM-derived labels have not yet been clinically validated.
-- The LLM may produce inconsistent outputs due to the probabilistic nature of language models.
-- The external dataset uses a different triage standard, which affects direct comparison.
-
-## Project Scope
-
-- Adult patients aged 18–64.
-- Excludes pregnant patients and other cases outside the defined scope.
-- All uncertain or unsupported cases are directed to a nurse for further assessment.
-- All triage results require healthcare professional confirmation.
-
-## Future Improvements
-
-- Conduct clinician reviews to validate triage rules and derived labels.
-- Expand the symptom questionnaire to cover additional medical conditions and risk factors.
-- Improve classification for less urgent cases.
-- Evaluate the system using a larger and more diverse dataset.
-- Explore conversational AI approaches for more flexible symptom collection.
-
-## What I Learned
-
-Through this project, I gained practical experience in:
-
-- Integrating LLM APIs into Python applications.
-- Designing prompts for structured information extraction.
-- Combining LLM-based language understanding with deterministic rule-based systems.
-- Implementing JSON-based output validation and safety constraints.
-- Developing interactive AI applications using Streamlit.
-- Designing ablation studies and evaluating AI system performance.
-- Analysing model errors, limitations and generalisation challenges.
-
-## Project Status
-
-**Version 1:** Development and evaluation completed. Further improvements will be considered after clinician feedback.
-
-*Academic Final Year Project | Universiti Malaya | 2026–2027*
-
-**Disclaimer:** This project is an academic research prototype, not a medical diagnostic tool. It does not replace professional medical assessment or clinical decision-making.
+👤 Author
+Phang Yee En
+B.CompSc (Artificial Intelligence), Universiti Malaya
+GitHub: @YeeEn2004
