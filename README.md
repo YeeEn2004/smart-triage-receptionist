@@ -84,13 +84,13 @@ smart-triage-receptionist/
 
 ## How to run
 
-# Run the kiosk (Rules + LLM)
+Run the kiosk (Rules + LLM)
 .venv/bin/python -m streamlit run app.py
 
-# Run baseline mode (Rules only)
+Run baseline mode (Rules only)
 USE_LLM=0 .venv/bin/python -m streamlit run app.py
 
-# Run the automated test suite (119 tests)
+Run the automated test suite (119 tests)
 .venv/bin/python -m pytest
 
 
