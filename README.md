@@ -79,6 +79,9 @@ smart-triage-receptionist/
     ├── METHOD.md                       # Evaluation methodology
     └── TUNING_LOG.md                   # Tuning rounds & before/after scores
 
+```
+---
+
 ## How to run
 
 # Run the kiosk (Rules + LLM)
