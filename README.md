@@ -82,24 +82,27 @@ smart-triage-receptionist/
 ```
 ---
 
-## How to run
 
-Run the kiosk (Rules + LLM)
-.venv/bin/python -m streamlit run app.py
+## 🚀 How to Run
 
-Run baseline mode (Rules only)
-USE_LLM=0 .venv/bin/python -m streamlit run app.py
+    # Run the kiosk (Rules + LLM)
+    .venv/bin/python -m streamlit run app.py
 
-Run the automated test suite (119 tests)
-.venv/bin/python -m pytest
+    # Run baseline mode (Rules only)
+    USE_LLM=0 .venv/bin/python -m streamlit run app.py
 
+    # Run the automated test suite (119 tests)
+    .venv/bin/python -m pytest
 
-##⚠️ Limitations & Next Steps
-Limitations: Tested on simulated patients and AI-drafted labels from an OCR copy of the PPUM guideline; small sample sizes mean results demonstrate feasibility rather than clinical certification.
-Upcoming: Clinician review with PPUM staff, plus a potential post-freeze v2 adding medical-history tick boxes (travel, surgery, comorbidities), duration questions for moderate pain, and temperature=0 tuning.
+---
 
+## ⚠️ Limitations & Next Steps
+- **Limitations:** Tested on simulated patients and AI-drafted labels from an OCR copy of the PPUM guideline; small sample sizes mean results demonstrate feasibility rather than clinical certification.
+- **Upcoming:** Clinician review with PPUM staff, plus a potential post-freeze `v2` adding medical-history tick boxes (travel, surgery, comorbidities), duration questions for moderate pain, and `temperature=0` tuning.
 
-👤 Author
-Phang Yee En
-B.CompSc (Artificial Intelligence), Universiti Malaya
-GitHub: @YeeEn2004
+---
+
+## 👤 Author
+**Phang Yee En**  
+B.CompSc (Artificial Intelligence), Universiti Malaya  
+GitHub: [@YeeEn2004](https://github.com/YeeEn2004)
